@@ -10,6 +10,7 @@
 撮影は outputs/shots/、印刷は outputs/print/（PNG と PDF）。
 """
 import json
+from urllib.parse import urljoin
 import pathlib
 import re
 import sys
@@ -89,7 +90,8 @@ with sync_playwright() as p:
     ld = json.loads(page.locator('script[type="application/ld+json"]').inner_text())
     check("JSON-LD に FAQPage", any(g.get("@type") == "FAQPage" for g in ld["@graph"]), True)
     t = body()
-    check("「無料」と書いていない", "無料" in t, False)
+    # proto.exbridge.jp の共通の誘導枠（販売代理店の募集「登録無料」）は製品の文ではないので除く
+    check("「無料」と書いていない", "無料" in t.replace("登録無料", ""), False)
     check("「道具」と書いていない", "道具" in t, False)
     check("報告システムへ送らないと書いてある", "報告システムへは送りません" in t, True)
     check("CSV の取り込みは未確認と書いてある", "未確認" in t, True)
@@ -172,7 +174,7 @@ with sync_playwright() as p:
     check("材料が2件", page.locator('a[href*="p=material_edit&id="]').count(), 2)
     check("写真が出る", page.locator("img.thumb").count(), 1)
     src = page.locator("img.thumb").first.get_attribute("src")
-    check("写真を読める", page.request.get(LP.rstrip("/") + src if src.startswith("/") else src).status, 200)
+    check("写真を読める", page.request.get(urljoin(page.url, src)).status, 200)
     shot("07_project_new")
 
     print("■ 報告システムの転記画面と一括申請 CSV")

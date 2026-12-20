@@ -5,6 +5,8 @@
 報告や届出が要るかどうかと期限の表示は、入力された床面積・請負代金・日付と、条文の数をもとに出した**目安**です。最終判断は調査者と元請が行ってください。石綿があるかどうかを、このシステムが判定することはありません。調査者の判断を記録するだけです。
 
 - MIT License / 株式会社エクスブリッジ
+- デモ: https://proto.exbridge.jp/ksekimen/
+- 導入版（kappstore）: https://kappstore.exbridge.jp/app.php?id=76a58695d76ba519
 - デモ: https://proto.exbridge.jp/ksekimen/ （配置予定）
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
 - AI から読む（MCP）: [docs/02_mcp.md](docs/02_mcp.md)

@@ -1,0 +1,8 @@
+<?php
+/** Kurage 石綿事前調査台帳 の設定。このファイルを ksekimen_config.php という名前で、ksekimen.php と同じ場所に置く。 */
+define('KS_ORG_NAME', 'サンプル解体工業株式会社');       // 画面と印刷に出す会社の名前（元請）。住所・電話・労働保険番号などは設定の画面で入れる
+define('KS_PASS', 'ここを長い合言葉に変える');           // 入る合言葉（空のままでは入れない）
+define('KS_MAX_MB', 8);                                 // 部位・建材の写真の上限（MB）。php.ini の upload_max_filesize・post_max_size も合わせる
+// define('KS_DATA_DIR', '/公開フォルダの外/ksekimen_data');   // データの置き場所。省くと ksekimen.php の隣の ksekimen_data（.htaccess を自動で置く）
+
+define('KS_API_TOKEN', '');                              // AI（MCP）の窓口の合言葉。空なら窓口は閉じている（docs/02_mcp.md）

@@ -1,0 +1,6 @@
+outputs/
+*.sqlite
+ksekimen_data/
+public/ksekimen_config.php
+__pycache__/
+.env

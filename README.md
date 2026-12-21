@@ -7,7 +7,6 @@
 - MIT License / 株式会社エクスブリッジ
 - デモ: https://proto.exbridge.jp/ksekimen/
 - 導入版（kappstore）: https://kappstore.exbridge.jp/app.php?id=76a58695d76ba519
-- デモ: https://proto.exbridge.jp/ksekimen/ （配置予定）
 - 置き方: [docs/01_setup.md](docs/01_setup.md)
 - AI から読む（MCP）: [docs/02_mcp.md](docs/02_mcp.md)
 - 法令と報告システムの資料の出どころ: [data/NOTICE.md](data/NOTICE.md)

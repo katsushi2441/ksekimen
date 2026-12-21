@@ -110,6 +110,11 @@ $s1 = $s0; $s1['method'] = 'date';
 ok('着工日の方法なのに着工日が古い', (bool)array_filter(ks_checks(P(array('built_on' => '2000-01-01', 'labor_none' => 1)), $s1, array(), array()), fn($x) => str_contains($x, '平成18年9月1日以降のときだけ')), true);
 ok('着工日の方法で着工日が新しければ調査者の点検をしない', ks_checks(P(array('built_on' => '2010-01-01', 'labor_none' => 1)), $s1 + array(), array(), array()), array());
 
+$late = fn(string $start) => (bool)array_filter(ks_checks(P(array('demo_area' => 100.0, 'labor_none' => 1, 'start_on' => $start)), $s0, array(), array()), fn($x) => str_contains($x, '報告した日が入っていません'));
+ok('報告の条の施行（令和4年4月1日）の日に始めた工事は、報告が無ければ点検に出す', $late('2022-04-01'), true);
+ok('令和4年4月1日から令和5年9月30日に始めた工事も点検に出す（附則第2条第4項）', $late('2023-06-01'), true);
+ok('令和4年3月31日までに始めた工事には報告の条が適用されない（附則第2条第4項）', $late('2022-03-31'), false);
+
 echo "■ デモの見本\n";
 ks_db();   // データベースを作る（デモではないので見本は入らない）
 ks_demo_seed_run(ks_db());

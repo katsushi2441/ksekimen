@@ -360,7 +360,7 @@ function ks_checks(array $p, array $s, array $mats, array $cons): array
     if (!(int)$p['labor_none'] && !ks_labor_ok((string)$p['labor_no'])) $o[] = '労働保険番号は14桁です。';
     if (!(int)$p['labor_none'] && $p['labor_no'] === '' && ks_report_need($p)['need']) $o[] = '労働保険番号が入っていません（報告の事項：石綿則第4条の2第2項第1号）。';
     if (trim((string)$s['hard_to_see']) !== '' || array_filter($mats, fn($m) => (int)$m['visual_hard'])) $o[] = '目視で確かめられなかった材料があります。目視できるようになったら調べます（石綿則第3条第9項）。';
-    if ($p['start_on'] !== '' && $p['start_on'] >= KS_QUALIFIED_FROM && $p['start_on'] < ks_today() && ks_report_need($p)['need'] && $p['reported_on'] === '') $o[] = '着工日を過ぎていますが、報告した日が入っていません。';
+    if ($p['start_on'] !== '' && $p['start_on'] >= KS_REPORT_FROM && $p['start_on'] < ks_today() && ks_report_need($p)['need'] && $p['reported_on'] === '') $o[] = '着工日を過ぎていますが、報告した日が入っていません。';
     foreach ($cons as $c) if (!ks_labor_ok((string)$c['labor_no'])) $o[] = $c['name'] . '：労働保険番号は14桁です。';
     return $o;
 }

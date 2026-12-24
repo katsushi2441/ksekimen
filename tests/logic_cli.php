@@ -213,5 +213,55 @@ ob_start(); $_GET = array('f' => 'recycle', 'id' => (string)$ps[0]['id']); ks_pa
 ok('建リ法の一覧：分別解体等の計画', str_contains($html, '分別解体等の計画'), true);
 ok('建リ法の一覧：説明を受けた年月日', str_contains($html, '説明（法第12条第1項）を受けた年月日'), true);
 
+echo "■ 調べ終わっていないうちは「ありませんでした」と書かない（説明の書面・掲示・記録）\n";
+$pid = ks_insert('projects', array('name' => '結果の文の試験', 'work_kind' => '改修', 'target' => '建築物', 'amount' => 2000000, 'start_on' => '2027-02-01', 'client_name' => '発注'));
+ks_insert('surveys', array('project_id' => $pid, 'method' => 'full', 'finished_on' => '2027-01-10'));
+$form = function (string $f) use ($pid): string { ob_start(); $_GET = array('f' => $f, 'id' => (string)$pid); ks_page_print(); return strip_tags((string)ob_get_clean()); };
+$sv = fn(array $v) => array_map(fn($k) => ks_exec('UPDATE surveys SET ' . $k . ' = ? WHERE project_id = ?', array($v[$k], $pid)), array_keys($v));
+$none = fn() => array(str_contains($form('setsumei'), 'ありませんでした'), str_contains($form('sign'), 'ありませんでした'));
+$open = fn() => array(str_contains($form('setsumei'), '調査が終わっていません'), str_contains($form('sign'), '調査が終わっていません'));
+ok('材料が0件：書かない', array($none(), $open()), array(array(false, false), array(true, true)));
+$m1 = ks_insert('materials', array('project_id' => $pid, 'part' => '天井', 'kind' => 'keical', 'result' => '03', 'b_doc' => 1));
+$m2 = ks_insert('materials', array('project_id' => $pid, 'part' => '床', 'kind' => 'vinyl', 'result' => ''));
+ok('「無」と未定（調査中）：書かない', array($none(), $open()), array(array(false, false), array(true, true)));
+ks_update('materials', $m2, array('analyzed' => 1, 'sample_no' => 'A-1'));
+ok('分析待ち（試料を出して有無は空）：書かない', array($none(), $open()), array(array(false, false), array(true, true)));
+ok('分析待ち：材料の表は「調査中」', str_contains($form('sign'), '調査中'), true);
+ks_update('materials', $m2, array('result' => '02', 'analyzed' => 0));
+ok('みなし：書かない・特定工事と書く', array($none(), str_contains($form('setsumei'), '特定工事に当たります'), str_contains($form('sign'), '含むとみなす'), $open()), array(array(false, false), true, true, array(false, false)));
+ks_update('materials', $m1, array('result' => ''));
+ok('みなしと未定：両方を書く', array($none(), str_contains($form('setsumei'), '特定工事に当たります'), $open()), array(array(false, false), true, array(true, true)));
+ks_update('materials', $m1, array('result' => '03')); ks_update('materials', $m2, array('result' => '01'));
+ok('有：書かない', $none(), array(false, false));
+ks_update('materials', $m2, array('result' => '03', 'b_visual' => 1));
+ok('全部「無」：書く', array($none(), $open()), array(array(true, true), array(false, false)));
+ok('全部「無」：目視の欄は「なし」', str_contains($form('record'), '場所なし'), true);
+ks_update('materials', $m2, array('visual_hard' => 1));
+ok('目視で確かめられなかった印：後で調べると添える', array(str_contains($form('setsumei'), '見られるようになったとき'), str_contains($form('sign'), '見られるようになったとき'), str_contains($form('record'), '印を付けた材料：床')), array(true, true, true));
+ks_update('materials', $m2, array('visual_hard' => 0)); $sv(array('finished_on' => ''));
+ok('調査終了日が無い：書かない', array($none(), $open()), array(array(false, false), array(true, true)));
+ok('調査終了日が無い：記録の目視の欄を「なし」と言い切らない', str_contains($form('record'), '記入なし'), true);
+ks_exec('DELETE FROM materials WHERE project_id = ?', array($pid)); $sv(array('finished_on' => '2027-01-10', 'method' => 'prior'));
+ok('前の調査の記録による・記録の名前が空：終わっていない', array($none(), $open()), array(array(false, false), array(true, true)));
+$sv(array('prior_record' => '2025年の調査の記録'));
+ok('前の調査の記録による：その記録のとおりと書く', array($none(), str_contains($form('setsumei'), 'その記録のとおり'), str_contains($form('sign'), 'その記録のとおり')), array(array(false, false), true, true));
+ks_update('projects', $pid, array('built_on' => '2010-04-01')); $sv(array('method' => 'date'));
+ok('着工日を書面で確かめた：その旨を書く', array($none(), str_contains($form('setsumei'), '書面で確かめました'), str_contains($form('sign'), '書面で確かめました')), array(array(false, false), true, true));
+
+echo "■ 報告システムの作業の種類（よくある質問 No.85）\n";
+$z = array_fill_keys(array_merge(array_keys(ks_bases()), array_keys(ks_measures())), 0);
+$agg = ks_rrs_materials(array(array('kind' => 'fukitsuke', 'part' => 'a', 'result' => '01', 'work_method' => '02', 'cutting' => '02', 'm_other' => 1) + $z, array('kind' => 'fukitsuke', 'part' => 'b', 'result' => '01', 'work_method' => '01', 'cutting' => '01', 'm_negative' => 1) + $z))['fukitsuke'];
+ok('封じ込めと除去があれば除去', $agg['work'], '01');
+ok('切断等と措置は除去の材料から', array($agg['cut'], array_keys($agg['measures'])), array('01', array('m_negative')));
+$agg = ks_rrs_materials(array(array('kind' => 'sekko', 'part' => 'a', 'result' => '01', 'work_method' => '', 'cutting' => '02', 'm_wet' => 1) + $z, array('kind' => 'sekko', 'part' => 'b', 'result' => '03', 'work_method' => '', 'cutting' => '') + $z))['sekko'];
+ok('作業の種類の欄が無い材料', array($agg['cut'], array_keys($agg['measures'])), array('02', array('m_wet')));
+$agg = ks_rrs_materials(array(array('kind' => 'sekko', 'part' => 'a', 'result' => '03', 'work_method' => '', 'cutting' => '') + $z, array('kind' => 'sekko', 'part' => 'b', 'result' => '', 'work_method' => '', 'cutting' => '') + $z))['sekko'];
+ok('「無」と未定が混ざれば有無は空（無と報告しない）', $agg['result'], '');
+
+echo "■ 合言葉の間違いの回数\n";
+$_SERVER['REMOTE_ADDR'] = '192.0.2.1'; for ($i = 0; $i < 10; $i++) ks_login_fails(true);
+ok('同じ接続元を10回まで数える', ks_login_fails(), 10);
+$_SERVER['REMOTE_ADDR'] = '192.0.2.2'; ok('ほかの接続元は止めない', ks_login_fails(), 0);
+
 echo "\n確かめた数: {$n}  違い: " . ($bad ? implode('・', $bad) : 'なし') . "\n";
 exit($bad ? 1 : 0);

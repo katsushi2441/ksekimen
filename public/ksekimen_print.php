@@ -75,16 +75,44 @@ function ks_tokutei_kinds(array $mats): array
     return array_keys($o);
 }
 
+/**
+ * 調査の結果の状態（掲示・説明の書面・記録で同じ判定を使う）。
+ * 「ありませんでした」と書いてよい（none）のは、調査終了日が入っていて、材料の記録が1件以上あり、全部が「無」のときだけ。
+ * open＝調べ終わっていない / live＝有・みなしがある / date＝着工日を書面で確かめた / prior＝前の調査の記録による（材料の記録なし） / none＝全部「無」
+ */
+function ks_survey_state(array $p, array $s, array $mats): array
+{
+    $live = (bool)array_filter($mats, fn($m) => in_array($m['result'], array('01', '02'), true));
+    $pend = count(array_filter($mats, fn($m) => !in_array($m['result'], array('01', '02', '03'), true)));
+    $date = ks_simple_route($p) && $s['method'] === 'date'; $prior = $s['method'] === 'prior' && !$mats;
+    $why = array();
+    if ($pend) $why[] = '石綿の有無が決まっていない材料が ' . $pend . ' 件';
+    if (!$mats && !$date && !$prior) $why[] = '材料の記録がありません';
+    if ($prior && trim((string)$s['prior_record']) === '') $why[] = '前の調査の記録が入っていません';
+    if ((string)$s['finished_on'] === '') $why[] = '調査終了日が入っていません';
+    return array('live' => $live, 'open' => (bool)$why, 'why' => implode('・', $why), 'date' => $date, 'prior' => $prior,
+        'none' => !$why && !$live && !$date && !$prior, 'hard' => ks_hard_to_see($s, $mats) !== '');
+}
+/** 目視で確かめられなかった材料の有無と場所（事前調査の欄と、材料の印から）。無ければ ''。 */
+function ks_hard_to_see(array $s, array $mats): string
+{
+    $parts = array_values(array_unique(array_column(array_filter($mats, fn($m) => (int)($m['visual_hard'] ?? 0)), 'part'))); $t = trim((string)$s['hard_to_see']);
+    return $t . ($parts ? ($t !== '' ? "\n" : '') . '（印を付けた材料：' . implode('、', $parts) . '）' : '');
+}
+
 /* ---------- 現場の掲示 ---------- */
 function ks_form_sign(array $p, array $s, array $mats, string $size): void
 {
-    $org = ks_org(); $simple = ks_simple_route($p) && $s['method'] === 'date'; $tk = ks_tokutei_kinds($mats);
+    $org = ks_org(); $st = ks_survey_state($p, $s, $mats); $simple = $st['date']; $tk = ks_tokutei_kinds($mats);
+    $res = $st['live'] ? '石綿を含む（含むとみなす）建材があります' : ($st['open'] ? '' : ($simple ? '新築工事の着工日（' . ks_wareki((string)$p['built_on']) . '）を書面で確かめました' : ($st['prior'] ? '前の調査の記録を確かめました（結果はその記録のとおり）' : '石綿を含む建材はありませんでした')));
+    if ($st['open']) $res .= ($res !== '' ? '。' : '') . '調査が終わっていません（' . $st['why'] . '）';
+    elseif ($st['none'] && $st['hard']) $res .= '。目視で確かめられなかった材料は、見られるようになったときに調べます';
     ks_print_head('掲示_' . $p['name'], $size);
-    echo '<div class="sign"><h1>石綿（アスベスト）事前調査結果</h1><p class="lead">この工事では、解体・改修の作業の前に、石綿が使われているかを調べました。</p>'
+    echo '<div class="sign"><h1>石綿（アスベスト）事前調査結果</h1><p class="lead">この工事では、解体・改修の作業の前に、石綿が使われているかを' . ($st['open'] ? '調べています。' : '調べました。') . '</p>'
        . '<table class="f"><tr><th>工事の名称</th><td><b>' . h($p['name']) . '</b></td></tr><tr><th>工事の場所・期間</th><td>' . h(trim($p['place_addr1'] . $p['place_addr2'])) . '　' . h(ks_wareki((string)$p['start_on'])) . ' 〜 ' . h(ks_wareki((string)$p['end_on'])) . '</td></tr>'
        . '<tr><th>元請業者（名称・住所・代表者）</th><td>' . h($org['org_name']) . '　' . h(trim($org['org_addr1'] . $org['org_addr2'])) . '　代表者 ' . h($org['org_rep']) . ($org['org_tel'] ? '　電話 ' . h($org['org_tel']) : '') . '</td></tr>'
        . '<tr><th>調査終了日</th><td class="big">' . h(ks_wareki((string)$s['finished_on'])) . '</td></tr><tr><th>調査の方法</th><td>' . h(ks_method_text($s)) . '</td></tr>'
-       . '<tr><th>調査の結果</th><td class="big">' . ($simple ? '新築工事の着工日（' . h(ks_wareki((string)$p['built_on'])) . '）を書面で確かめました' : ($tk ? '石綿を含む（含むとみなす）建材があります' : ($mats && !array_filter($mats, fn($m) => $m['result'] === '') ? '石綿を含む建材はありませんでした' : '調査中の材料があります'))) . '</td></tr>'
+       . '<tr><th>調査の結果</th><td class="big">' . h($res) . '</td></tr>'
        . ($tk ? '<tr><th>特定建築材料の種類</th><td class="big">' . h(implode('、', $tk)) . '</td></tr>' : '') . ($s['surveyor_name'] ? '<tr><th>調査を行った者</th><td>' . h($s['surveyor_name']) . '</td></tr>' : '') . '</table>';
     if (!$simple && $mats) echo '<table class="f"><tr><th style="width:auto">調べた部分</th><th style="width:auto">材料</th><th class="c" style="width:8em">石綿</th></tr>' . ks_material_summary_rows($mats) . '</table>';
     echo '</div>';
@@ -106,7 +134,7 @@ function ks_form_record(array $p, array $s, array $mats, string $size): void
     if (!$simple) {
         echo '<table class="f blk"><tr><th class="v">書面調査の結果</th><td>' . ((int)$s['doc_none'] ? '設計図書等の文書なし。' : '') . nl2br(h($s['doc_result'])) . '</td></tr><tr><th class="v">目視調査の結果</th><td>' . nl2br(h($s['visual_result'])) . '</td></tr>'
            . ($s['prior_record'] ? '<tr><th class="v">前の調査の記録</th><td>' . h($s['prior_record']) . '</td></tr>' : '')
-           . '<tr><th class="v">目視で確かめられなかった材料の有無と場所</th><td>' . (trim((string)$s['hard_to_see']) !== '' ? nl2br(h($s['hard_to_see'])) : 'なし') . '</td></tr>'
+           . '<tr><th class="v">目視で確かめられなかった材料の有無と場所</th><td>' . (ks_hard_to_see($s, $mats) !== '' ? nl2br(h(ks_hard_to_see($s, $mats))) : (ks_survey_state($p, $s, $mats)['open'] ? '（記入なし・調査が終わっていません）' : 'なし')) . '</td></tr>'
            . '<tr><th class="v">事前調査を行った者</th><td>' . h($s['surveyor_name']) . ($cls ? '（' . h(implode('・', $cls)) . '）' : '') . ($s['surveyor_cert'] ? '　修了証明書などの番号 ' . h($s['surveyor_cert']) : '') . ($s['surveyor_org'] ? '　講習実施機関 ' . h($s['surveyor_org']) : '') . ($s['other_surveyors'] ? '<br>' . nl2br(h($s['other_surveyors'])) : '') . '<br><span style="font-size:9.5px">※調査者であることを証明する書類の写しを、この記録と一緒に保存する（石綿則第3条第7項第11号・大防則第16条の8第2項）</span></td></tr>'
            . ((int)$s['analysis_done'] ? '<tr><th class="v">分析調査</th><td>行った者：' . h($s['analyst_name']) . '（' . h($s['analyst_belong']) . '）' . ($s['analyst_org'] ? '　講習実施機関 ' . h($s['analyst_org']) : '') . '<br>箇所：' . nl2br(h($s['analysis_spots'])) . ($s['analysis_finished_on'] ? '<br>終えた日：' . h(ks_d((string)$s['analysis_finished_on'])) : '') . '<br><span style="font-size:9.5px">※分析調査を行った者が定める者であることを証明する書類の写しを保存する（同第12号）</span></td></tr>' : '') . '</table>';
         echo '<table class="f"><tr><th>部位・場所</th><th>材料</th><th class="c">石綿</th><th>無と判断した根拠・分析</th><th>作業の種類・切断等・措置</th></tr>';
@@ -129,6 +157,11 @@ function ks_form_record(array $p, array $s, array $mats, string $size): void
 function ks_form_setsumei(array $p, array $s, array $mats, string $size): void
 {
     $org = ks_org(); $tod = ks_todokede_materials($mats); $live = array_values(array_filter($mats, fn($m) => in_array($m['result'], array('01', '02'), true)));
+    $st = ks_survey_state($p, $s, $mats);
+    $res = $st['live'] ? '特定工事に当たります（石綿を含有する、または含有するとみなす建築材料があります）。' : ($st['open'] ? '' : ($st['date'] ? '新築工事の着工日（' . ks_wareki((string)$p['built_on']) . '）が平成18年9月1日以降であることを、書面で確かめました。'
+        : ($st['prior'] ? '前の調査の記録（' . $s['prior_record'] . '）を確かめました。石綿の有無は、その記録のとおりです。' : 'この調査では、特定建築材料（石綿を含有する建築材料）はありませんでした。')));
+    if ($st['open']) $res .= '調査が終わっていません（' . $st['why'] . '）。終わってから作り直してください。';
+    elseif ($st['none'] && $st['hard']) $res .= '目視で確かめられなかった材料は、見られるようになったときに調べます。';
     $cls = array_map(fn($c) => ks_surveyor_classes()[$c] ?? $c, array_filter(explode(' ', (string)$s['surveyor_class'])));
     ks_print_head('説明の書面_' . $p['name'], $size);
     echo '<div class="hd"><span>' . h($p['client_name']) . '　様</span><span>' . h(ks_wareki(ks_today())) . '</span></div><h1>解体等工事に係る事前調査の結果の説明</h1>'
@@ -136,7 +169,7 @@ function ks_form_setsumei(array $p, array $s, array $mats, string $size): void
        . '<table class="f blk"><tr><th class="v">工事の名称・場所</th><td>' . h($p['name']) . '　' . h(trim($p['place_addr1'] . $p['place_addr2'])) . '</td></tr>'
        . '<tr><th class="v">事前調査を終了した年月日</th><td>' . h(ks_d((string)$s['finished_on'])) . '</td></tr><tr><th class="v">事前調査の方法</th><td>' . h(ks_method_text($s)) . '</td></tr>'
        . '<tr><th class="v">調査を行った者の氏名・定める者に当たることを明らかにする事項</th><td>' . h($s['surveyor_name']) . ($cls ? '（' . h(implode('・', $cls)) . '）' : '') . ($s['surveyor_cert'] ? '　番号 ' . h($s['surveyor_cert']) : '') . '</td></tr>'
-       . '<tr><th class="v">調査の結果</th><td>' . ($live ? '特定工事に当たります（石綿を含有する、または含有するとみなす建築材料があります）。' : 'この調査では、特定建築材料（石綿を含有する建築材料）はありませんでした。') . '</td></tr></table>';
+       . '<tr><th class="v">調査の結果</th><td>' . h($res) . '</td></tr></table>';
     if ($live) {
         echo '<table class="f"><tr><th>使用箇所</th><th>特定建築材料の種類</th><th>使用面積</th><th>作業の種類</th></tr>';
         foreach ($live as $m) echo '<tr><td>' . h($m['part']) . '</td><td>' . h(ks_material_kinds()[$m['kind']]['name'] ?? '') . '（' . h(ks_result_short((string)$m['result'])) . '）</td><td>' . h($m['area'] !== null && $m['area'] !== '' ? ks_m2($m['area']) : '') . '</td><td>' . h(ks_work_methods()[$m['work_method']] ?? '') . '</td></tr>';

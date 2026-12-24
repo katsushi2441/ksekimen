@@ -423,7 +423,18 @@ function ks_foot(): void
 }
 function ks_csrf(): string { if (empty($_SESSION['ks_csrf'])) $_SESSION['ks_csrf'] = bin2hex(random_bytes(16)); return '<input type="hidden" name="csrf" value="' . h($_SESSION['ks_csrf']) . '">'; }
 function ks_csrf_ok(): bool { return isset($_SESSION['ks_csrf'], $_POST['csrf']) && hash_equals((string)$_SESSION['ks_csrf'], (string)$_POST['csrf']); }
-function ks_in(): bool { return KS_DEMO || !empty($_SESSION['ks_in']); }
+// ログインの印は、置いたフォルダと合言葉から作る（同じホストに複数置いても混ざらない・合言葉を変えると入り直し）
+function ks_fp(): string { return hash('sha256', KS_HOME . "\0" . (string)KS_PASS); }
+function ks_in(): bool { return KS_DEMO || (isset($_SESSION['ks_in']) && hash_equals(ks_fp(), (string)$_SESSION['ks_in'])); }
+/** 合言葉の間違いの数（同じ接続元から10分で10回まで）。$add=true で1回足す。 */
+function ks_login_fails(bool $add = false): int
+{
+    $f = ks_dir() . '/login_fail.json'; $now = time(); $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $all = is_file($f) ? (json_decode((string)file_get_contents($f), true) ?: array()) : array();
+    foreach ($all as $k => $ts) { $all[$k] = array_values(array_filter((array)$ts, fn($t) => $t > $now - 600)); if (!$all[$k]) unset($all[$k]); }
+    if ($add) { $all[$ip][] = $now; @file_put_contents($f, json_encode($all), LOCK_EX); }
+    return count($all[$ip] ?? array());
+}
 function ks_post(): bool { return ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'; }
 function ks_go(string $url): void { header('Location: ' . $url); }
 function ks_404(string $why = '見つかりません'): void { http_response_code(404); ks_head($why . '｜' . KS_NAME); ks_top(''); echo '<div class="card"><h1>' . h($why) . '</h1><a class="btn" href="' . h(ks_u()) . '">はじめの画面へ</a></div>'; ks_foot(); }
@@ -486,7 +497,7 @@ function ks_read(array $spec, array $src): array
 
 /* ================= 入口 ================= */
 if (PHP_SAPI !== 'cli' || getenv('KS_WEB_TEST')) {
-    session_name('ksekimen'); session_start();
+    session_name('ksekimen_' . substr(hash('sha256', KS_HOME), 0, 12)); session_start();
     $p = (string)($_GET['p'] ?? '');
     if (($_GET['api'] ?? '') === 'mcp') { ks_api_mcp(); exit; }
     if ($p === 'login' || !ks_in()) { ks_page_login(); exit; }
@@ -516,8 +527,10 @@ function ks_page_login(): void
 {
     $err = '';
     if (ks_post()) {
-        if (KS_PASS !== '' && hash_equals((string)KS_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['ks_in'] = 1; ks_go(ks_u()); return; }
-        $err = KS_PASS === '' ? '合言葉（KS_PASS）が設定されていません。ksekimen_config.php に書いてください。' : '合言葉が違います。';
+        $stop = ks_login_fails() >= 10;
+        if (!$stop && KS_PASS !== '' && hash_equals((string)KS_PASS, (string)($_POST['pass'] ?? ''))) { session_regenerate_id(true); $_SESSION['ks_in'] = ks_fp(); ks_go(ks_u()); return; }
+        $err = $stop ? '合言葉の間違いが続いたため、しばらく止めています。10分ほどたってから入れてください。' : (KS_PASS === '' ? '合言葉（KS_PASS）が設定されていません。ksekimen_config.php に書いてください。' : '合言葉が違います。');
+        if (!$stop && KS_PASS !== '') ks_login_fails(true);
         usleep(600000);
     }
     ks_head('ログイン｜' . KS_NAME); ks_top('login');

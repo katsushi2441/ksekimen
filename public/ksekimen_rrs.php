@@ -37,7 +37,8 @@ function ks_int($n): string { return $n === null || $n === '' ? '' : (string)(in
 /**
  * 材料の記録を、報告システムの17の種類ごとにまとめる。
  * 有無：1つでも「有」なら有、なければ「みなし」が1つでもあればみなし、全部「無」なら無。調査中が残っていれば空（未定）として数える。
- * 根拠・措置は、その種類の材料に付いた印を合わせたもの。作業の種類・切断等は、有・みなしの材料に入っている最初の値。
+ * 根拠は、その種類の材料に付いた印を合わせたもの。作業の種類は、有・みなしの材料から 除去 → 封じ込め → 囲い込み の順で選び、
+ * 切断等と措置は、選んだ作業の種類の材料から取る（報告システムのよくある質問 No.85）。作業の種類の欄が無い材料は、有・みなしの材料全部から取る。
  */
 function ks_rrs_materials(array $mats): array
 {
@@ -48,11 +49,13 @@ function ks_rrs_materials(array $mats): array
         if ($rows) {
             $res = array_column($rows, 'result'); $o['pending'] = count(array_filter($res, fn($r) => $r === ''));
             $o['result'] = in_array('01', $res, true) ? '01' : (in_array('02', $res, true) ? '02' : ($o['pending'] ? '' : '03'));
+            $live = array_values(array_filter($rows, fn($m) => in_array($m['result'], array('01', '02'), true)));
+            $wk = $def['work'] ? array_values(array_filter(array_map(fn($m) => (string)$m['work_method'], $live), fn($w) => $w !== '')) : array();
+            if ($wk) { sort($wk); $o['work'] = $wk[0]; }   // 01 除去・02 封じ込め・03 囲い込み
             foreach ($rows as $m) {
                 $o['parts'][] = $m['part'];
                 if ($m['result'] === '03') foreach (ks_bases() as $bk => $bt) if ((int)$m[$bk]) $o['bases'][$bk] = 1;
-                if (in_array($m['result'], array('01', '02'), true)) {
-                    if ($o['work'] === '' && $def['work']) $o['work'] = (string)$m['work_method'];
+                if (in_array($m['result'], array('01', '02'), true) && ($o['work'] === '' || (string)$m['work_method'] === $o['work'])) {
                     if ($o['cut'] === '') $o['cut'] = (string)$m['cutting'];
                     foreach (ks_measures() as $mk => $mt) if ((int)$m[$mk]) $o['measures'][$mk] = 1;
                 }
